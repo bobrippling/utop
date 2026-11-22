@@ -5,13 +5,9 @@ struct sysinfo;
 
 #define HASH_TABLE_SIZE 128
 
-/* Optional display/visibility filter. NULL (the default) means every
- * process is visible. */
+/* optional display/visibility filter */
 typedef int proc_visible_fn(struct myproc *);
 
-/* The hash table of every known process, plus whatever's associated
- * with the process list as a whole (currently just the visibility
- * filter) rather than any one process. */
 struct processes
 {
 	struct myproc *table[HASH_TABLE_SIZE];
@@ -24,6 +20,7 @@ void          proc_update(struct processes *procs, struct sysinfo *info);
 void          proc_cleanup(struct processes *);
 void          proc_addto(struct processes *procs, struct myproc *p);
 void          proc_create_shell_cmd(struct myproc *this);
+void          proc_clear_namespaces(struct myproc *);
 
 struct myproc  *proc_to_list(struct processes *);
 struct myproc  *proc_to_tree(struct processes *);
@@ -49,6 +46,10 @@ enum proc_state proc_state_parse(char c);
 	for(ty p = proc_first(procs);        \
 			p;                               \
 			p = proc_first_next(procs))
+
+#define ITER_PROCS(i, p, ps)                    \
+	for(i = 0; i < HASH_TABLE_SIZE; i++)          \
+		for(p = (ps)->table[i]; p; p = p->hash_next)
 
 void proc_set_visible_filter(struct processes *procs, proc_visible_fn *fn);
 int  proc_is_visible(struct processes *procs, struct myproc *p);

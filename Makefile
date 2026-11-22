@@ -3,7 +3,7 @@ CFLAGS  = -g -Wall -Wextra -pedantic -std=c99 -DFLOAT_SUPPORT -D_POSIX_SOURCE -D
 LDFLAGS = -g -lncurses
 LDFLAGS_STATIC = -static ${LDFLAGS} -ltinfo
 PREFIX  = /usr/local
-OBJ     = main.o proc.o gui.o util.o machine.o
+OBJ     = main.o proc.o gui.o util.o machine.o namespace.o
 VERSION = 0.12.0
 
 .PHONY: clean install uninstall deps

@@ -27,6 +27,7 @@
 #include "main.h"
 #include "machine.h"
 #include "util.h"
+#include "namespace.h"
 
 #define TOP_OFFSET 3
 #define DRAW_SPACE (LINES - TOP_OFFSET - 1)
@@ -48,6 +49,8 @@ static char search_str[32] = { 0 };
 static struct myproc *search_proc = NULL;
 
 static int frozen = 0;
+
+static char ns_filter_desc[64] = { 0 };
 
 static pid_t lock_proc_pid = -1;
 static struct
@@ -214,7 +217,7 @@ static void showproc(struct myproc *proc, int *py, int indent, int in_fold)
 
 	proc->mark = 1;
 
-	if(in_fold)
+	if(in_fold || !ns_filter_matches(proc))
 		goto out;
 	if(y >= LINES)
 		return;
@@ -361,7 +364,8 @@ static void showprocs(struct processes *procs, struct sysinfo *info)
 #endif
 
 		STATUS(1, 0, "Mem: %s", machine_format_memory(info));
-		STATUS(2, 0, "CPU: %s%s", machine_format_cpu_pct(info), frozen ? " [FROZEN]" : "");
+		STATUS(2, 0, "CPU: %s%s%s", machine_format_cpu_pct(info),
+				frozen ? " [FROZEN]" : "", ns_filter_active() ? ns_filter_desc : "");
 
 		y = TOP_OFFSET + pos_y - pos_top;
 
@@ -637,6 +641,16 @@ static void show_info(struct myproc *p, struct processes *procs)
 		for(i = 0; p->argv[i]; i++)
 			printw("argv[%d] = \"%s\"\n", i, p->argv[i]);
 
+	if(p->n_namespaces){
+		printw("namespaces:\n");
+		for(i = 0; i < (int)p->n_namespaces; i++)
+			printw("  %-8s %lu\n",
+					p->namespaces[i].name,
+					(unsigned long)p->namespaces[i].inode);
+	}else{
+		printw("namespaces: (none)\n");
+	}
+
 	for(;;){
 		int ch;
 
@@ -820,6 +834,136 @@ static void refocus(struct processes *procs)
 	}
 }
 
+static void show_namespace_list(struct processes *procs)
+{
+	struct myproc *ref = curproc(procs);
+	struct ns_entry *list;
+	size_t n = 0, n_mine = 0, i;
+	int has_sep;
+	int sel = 0, top = 0;
+
+	list = ns_collect_entries(procs, ref, &n);
+
+	if(!n){
+		WAIT_STATUS("no namespace info available (unsupported platform?)");
+		free(list);
+		return;
+	}
+
+	for(i = 0; i < n; i++){
+		struct ns_entry *ent = &list[i];
+		n_mine += ent->mine;
+	}
+
+	has_sep = n_mine > 0 && n_mine < n;
+
+	for(;;){
+		int ch;
+		int rows = LINES - 2;
+		int total_rows = (int)n + (has_sep ? 1 : 0);
+		int sel_row;
+		int row;
+
+		if(sel < 0)
+			sel = 0;
+		if(sel >= (int)n)
+			sel = (int)n - 1;
+
+		sel_row = sel + (has_sep && sel >= (int)n_mine ? 1 : 0);
+
+		if(sel_row < top)
+			top = sel_row;
+		if(sel_row >= top + rows)
+			top = sel_row - rows + 1;
+		if(top < 0)
+			top = 0;
+
+		erase();
+		if(ref)
+			mvprintw(0, 0, "namespaces (starting with pid %d)", ref->pid);
+		else
+			mvprintw(0, 0, "no process selected; all namespaces");
+
+		for(row = 0; row < rows && top + row < total_rows; row++){
+			int drow = top + row;
+			int idx;
+			int is_sel;
+			struct ns_entry *it;
+
+			if(has_sep && drow == (int)n_mine){
+				mvhline(2 + row, 0, '-', COLS);
+				continue;
+			}
+
+			idx = has_sep && drow > (int)n_mine ? drow - 1 : drow;
+			it = &list[idx];
+			is_sel = idx == sel;
+
+			if(is_sel)
+				attron(A_REVERSE);
+			mvprintw(2 + row, 0, "[%c] %-12s %-12lu procs=%d",
+					it->selected ? 'x' : ' ',
+					it->name, (unsigned long)it->inode, it->nprocs);
+			if(is_sel)
+				attroff(A_REVERSE);
+		}
+
+		move(LINES - 1, 0);
+		ch = waitgetch();
+
+		if(ch == 'q' || ch == CTRL_AND('['))
+			break;
+
+		if(ch == '\r' || ch == '\n' || ch == KEY_ENTER){
+			size_t n_ns;
+			struct ns_info *filter;
+
+			for(i = n_ns = 0; i < n; i++)
+				if(list[i].selected)
+					n_ns++;
+
+			filter = n_ns ? umalloc(n_ns * sizeof *filter) : NULL;
+			for(i = n_ns = 0; i < n; i++)
+				if(list[i].selected){
+					filter[n_ns].name  = list[i].name;
+					filter[n_ns].inode = list[i].inode;
+					n_ns++;
+				}
+
+			ns_filter_set(filter, n_ns);
+
+			if(filter){
+				if(n_ns == 1){
+					snprintf(
+						ns_filter_desc,
+						sizeof ns_filter_desc,
+						" [ns: %s:[%lu]]",
+						filter[0].name,
+						(unsigned long)filter[0].inode);
+				}else{
+					snprintf(ns_filter_desc, sizeof ns_filter_desc, " [ns: %zu selected]", n_ns);
+				}
+			}else{
+				ns_filter_desc[0] = '\0';
+			}
+
+			free(filter);
+			break;
+		}
+
+		if(ch == UP_CHAR){
+			if(sel > 0) sel--;
+		}else if(ch == DOWN_CHAR){
+			if(sel < (int)n - 1) sel++;
+		}else if(ch == ' '){
+			list[sel].selected ^= 1;
+		}
+	}
+
+	free(list);
+	clear();
+}
+
 void gui_run(struct processes *procs)
 {
 	struct sysinfo info;
@@ -829,6 +973,9 @@ void gui_run(struct processes *procs)
 
 	memset(&info, 0, sizeof info);
 	machine_init(&info);
+
+	proc_set_visible_filter(procs, ns_filter_matches);
+
 	proc_update(procs, &info);
 
 	do{
@@ -1009,6 +1156,11 @@ void gui_run(struct processes *procs)
 						p->folded ^= 1;
 					break;
 				}
+
+				case NS_LIST_CHAR:
+					show_namespace_list(procs);
+					last_update = 0; /* force refresh */
+					break;
 
 				default:
 					try_external(ch, procs);

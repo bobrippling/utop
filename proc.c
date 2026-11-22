@@ -13,10 +13,6 @@
 
 #define PROC_IS_KERNEL(p) ((p)->ppid == 0 || (p)->ppid == 2)
 
-#define ITER_PROCS(i, p, ps)                    \
-	for(i = 0; i < HASH_TABLE_SIZE; i++)          \
-		for(p = (ps)->table[i]; p; p = p->hash_next)
-
 /* Processes are saved into a hash table with size HASH_TABLE_SIZE and
  * key pid % HASH_TABLE_SIZE. If the key already exists, the new
  * element is appended to the last one throught hash_next:
@@ -77,6 +73,18 @@ static void proc_rm_child(struct myproc *parent, struct myproc *p)
 	}
 }
 
+void proc_clear_namespaces(struct myproc *p)
+{
+	size_t i;
+
+	for(i = 0; i < p->n_namespaces; i++)
+		free(p->namespaces[i].name);
+	free(p->namespaces);
+
+	p->namespaces = NULL;
+	p->n_namespaces = 0;
+}
+
 static void proc_free(struct myproc *p, struct processes *procs)
 {
 	struct myproc *i = proc_get(procs, p->ppid);
@@ -107,6 +115,8 @@ static void proc_free(struct myproc *p, struct processes *procs)
 
 	free(p->tty);
 	free(p->children);
+
+	proc_clear_namespaces(p);
 
 	free(p);
 }

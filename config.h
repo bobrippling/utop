@@ -47,6 +47,7 @@
 #define BASENAME_TOGGLE_CHAR 'b'
 #define READ_FROM_PS_FILE_CHAR 'P'
 #define FOLD_CHAR '-'
+#define NS_LIST_CHAR 'N'
 
 // Colors
 
