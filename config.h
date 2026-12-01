@@ -70,7 +70,7 @@
 #define BASENAME_COL   (1 + COLOR_CYAN)
 #define BASENAME_ATTR  A_BOLD
 
-typedef void proc_handler(struct myproc *, struct myproc **);
+typedef void proc_handler(struct myproc *, struct processes *);
 
 proc_handler delete, renice, lsof, strace, gdb, shell;
 

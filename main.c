@@ -18,7 +18,7 @@ struct globals globals;
 int max_unam_len, max_gnam_len;
 int ps_from_file;
 
-static struct myproc **proclist;
+static struct processes *proclist;
 
 static void extra_init(void)
 {

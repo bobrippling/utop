@@ -472,7 +472,7 @@ int machine_proc_display_width()
 	return 11 + max_unam_len + max_gnam_len + 1 + 5;
 }
 
-void machine_proc_get_more(struct myproc **procs)
+void machine_proc_get_more(struct processes *procs)
 {
 	int num_procs = 0;
 

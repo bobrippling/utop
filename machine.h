@@ -3,6 +3,7 @@
 
 struct sysinfo;
 struct myproc;
+struct processes;
 
 void machine_init(struct sysinfo *info);
 void machine_term(void);
@@ -17,7 +18,7 @@ int    machine_proc_exists(struct myproc *);
 int    machine_update_proc(struct myproc *proc, struct sysinfo *info);
 /* 0 on success, non-zero on error */
 
-void machine_proc_get_more(struct myproc **);
+void machine_proc_get_more(struct processes *);
 
 const char *machine_proc_display_line(struct myproc *p);
 int machine_proc_display_width(void);

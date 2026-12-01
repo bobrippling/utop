@@ -168,7 +168,7 @@ int machine_update_proc(struct myproc *p, struct sysinfo *info)
 	return -1;
 }
 
-void machine_proc_get_more(struct myproc **procs)
+void machine_proc_get_more(struct processes *procs)
 {
 	ps_update();
 

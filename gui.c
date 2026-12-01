@@ -128,14 +128,14 @@ void gui_term(void)
 	endwin();
 }
 
-static void unfold(struct myproc *p, struct myproc **procs)
+static void unfold(struct myproc *p, struct processes *procs)
 {
 	/* don't unfold `p` itself, just its parents */
 	while(p && (p = proc_get(procs, p->ppid)))
 		p->folded = 0;
 }
 
-static int search_proc_to_idx(int *y, struct myproc **procs)
+static int search_proc_to_idx(int *y, struct processes *procs)
 {
 	*y = 0;
 	if(search_proc)
@@ -143,7 +143,7 @@ static int search_proc_to_idx(int *y, struct myproc **procs)
 	return proc_to_idx(procs, search_proc, y);
 }
 
-static struct myproc *curproc(struct myproc **procs)
+static struct myproc *curproc(struct processes *procs)
 {
 	int i = pos_y;
 	return proc_from_idx(procs, &i);
@@ -154,7 +154,7 @@ static void unfocus(void)
 	current.pid = 0;
 }
 
-static void position(int newy, struct myproc **procs)
+static void position(int newy, struct processes *procs)
 {
 	pos_y = newy;
 
@@ -181,7 +181,7 @@ static void sideways(int newx)
 	pos_x = MAX(newx, 0);
 }
 
-static void goto_proc(struct myproc **procs, struct myproc *p)
+static void goto_proc(struct processes *procs, struct myproc *p)
 {
 	if(!p)
 		return;
@@ -192,12 +192,12 @@ static void goto_proc(struct myproc **procs, struct myproc *p)
 		position(y, procs);
 }
 
-static void goto_me(struct myproc **procs)
+static void goto_me(struct processes *procs)
 {
 	goto_proc(procs, proc_get(procs, getpid()));
 }
 
-static void goto_lock(struct myproc **procs)
+static void goto_lock(struct processes *procs)
 {
 	if(lock_proc_pid == -1){
 		attron( COLOR_PAIR(1 + COLOR_RED));
@@ -309,7 +309,7 @@ out:
 	*py = y;
 }
 
-static void showprocs(struct myproc **procs, struct sysinfo *info)
+static void showprocs(struct processes *procs, struct sysinfo *info)
 {
 	int y = TOP_OFFSET - pos_top;
 
@@ -431,7 +431,7 @@ static int confirm_long(const char *fmt, ...)
 	return !strcmp(buf, "yes");
 }
 
-void delete(struct myproc *p, struct myproc **ps)
+void delete(struct myproc *p, struct processes *ps)
 {
 	char sig[8];
 	int i, wait = 0;
@@ -480,7 +480,7 @@ void delete(struct myproc *p, struct myproc **ps)
 	getch_delay(1);
 }
 
-void renice(struct myproc *p, struct myproc **ps)
+void renice(struct myproc *p, struct processes *ps)
 {
 	char increment[4]; // -20 to 20
 	int i, wait = 0;
@@ -541,19 +541,19 @@ static void external2(const char *cmd, struct myproc *p)
 	free(buf);
 }
 
-void strace(struct myproc *p, struct myproc **ps)
+void strace(struct myproc *p, struct processes *ps)
 {
 	(void)ps;
 	external2(TRACE_TOOL, p);
 }
 
-void lsof(struct myproc *p, struct myproc **ps)
+void lsof(struct myproc *p, struct processes *ps)
 {
 	(void)ps;
 	external2("lsof", p);
 }
 
-void shell(struct myproc *p, struct myproc **ps)
+void shell(struct myproc *p, struct processes *ps)
 {
 	char buf[16];
 	char *sh = getenv("SHELL");
@@ -570,7 +570,7 @@ void shell(struct myproc *p, struct myproc **ps)
 	external(sh);
 }
 
-void gdb(struct myproc *p, struct myproc **ps)
+void gdb(struct myproc *p, struct processes *ps)
 {
 	// Attach to a running process: gdb <name> <pid>
 	char *cmd;
@@ -596,7 +596,7 @@ void gdb(struct myproc *p, struct myproc **ps)
 	free(cmd);
 }
 
-static int try_external(int ch, struct myproc **procs)
+static int try_external(int ch, struct processes *procs)
 {
 	struct myproc *const cp = curproc(procs);
 	int r = 0;
@@ -609,7 +609,7 @@ static int try_external(int ch, struct myproc **procs)
 	return r;
 }
 
-static void show_info(struct myproc *p, struct myproc **procs)
+static void show_info(struct myproc *p, struct processes *procs)
 {
 	int i;
 
@@ -655,8 +655,8 @@ static void show_info(struct myproc *p, struct myproc **procs)
 }
 
 static void on_curproc(const char *fstr,
-		void (*f)(struct myproc *, struct myproc **),
-		int ask, struct myproc **procs)
+		void (*f)(struct myproc *, struct processes *),
+		int ask, struct processes *procs)
 {
 	struct myproc *p;
 
@@ -696,7 +696,7 @@ unlock:
 	}
 }
 
-static void gui_search(int ch, struct myproc **procs)
+static void gui_search(int ch, struct processes *procs)
 {
 	int do_lock = 0;
 
@@ -801,7 +801,7 @@ backspace:
 		lock_to(search_proc);
 }
 
-static void refocus(struct myproc **procs)
+static void refocus(struct processes *procs)
 {
 	if(current.pid == 0)
 		return;
@@ -820,7 +820,7 @@ static void refocus(struct myproc **procs)
 	}
 }
 
-void gui_run(struct myproc **procs)
+void gui_run(struct processes *procs)
 {
 	struct sysinfo info;
 	unsigned long last_update = 0;

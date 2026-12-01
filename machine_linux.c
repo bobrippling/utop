@@ -387,7 +387,7 @@ static struct myproc *machine_proc_new(pid_t pid)
 	return this;
 }
 
-void machine_proc_get_more(struct myproc **procs)
+void machine_proc_get_more(struct processes *procs)
 {
 	/* TODO: kernel threads */
 	DIR *d = opendir("/proc");
