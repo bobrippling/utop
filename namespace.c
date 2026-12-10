@@ -10,6 +10,13 @@
 static struct ns_info *ns_filter_list = NULL;
 static size_t ns_filter_n = 0;
 
+static int ns_filter_cmp(const void *va, const void *vb)
+{
+	const struct ns_info *a = va, *b = vb;
+
+	return strcmp(a->name, b->name);
+}
+
 static int proc_has_ns(struct myproc *p, const char *name, ino_t inode)
 {
 	size_t i;
@@ -40,12 +47,18 @@ int ns_filter_active(void)
 
 int ns_filter_matches(struct myproc *p)
 {
-	size_t i;
+	size_t i = 0;
 
-	for(i = 0; i < ns_filter_n; i++){
-		struct ns_info *filt = &ns_filter_list[i];
+	/* relies on sorted-by-type */
+	while(i < ns_filter_n){
+		const char *name = ns_filter_list[i].name;
+		int matched = 0;
 
-		if(!proc_has_ns(p, filt->name, filt->inode))
+		for(; i < ns_filter_n && !strcmp(ns_filter_list[i].name, name); i++)
+			if(!matched && proc_has_ns(p, ns_filter_list[i].name, ns_filter_list[i].inode))
+				matched = 1;
+
+		if(!matched)
 			return 0;
 	}
 
@@ -68,6 +81,8 @@ void ns_filter_set(const struct ns_info *picks, size_t n)
 		ns_filter_list[i].name = ustrdup(picks[i].name);
 		ns_filter_list[i].inode = picks[i].inode;
 	}
+
+	qsort(ns_filter_list, ns_filter_n, sizeof *ns_filter_list, ns_filter_cmp);
 }
 
 static int ns_filter_contains(const char *name, ino_t inode)
