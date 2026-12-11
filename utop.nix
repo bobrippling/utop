@@ -1,10 +1,10 @@
 with import <nixpkgs> {};
 let
-  version = "0.12.0";
+  version = lib.removeSuffix "\n" (builtins.readFile ./VERSION);
 in
 stdenv.mkDerivation {
   name = "utop-${version}";
-  version = version;
+  inherit version;
 
   src = ./.;
 
