@@ -17,6 +17,8 @@
 #include "main.h"
 #include "structs.h"
 
+#define MACHINE_HAS_NAMESPACES 1
+
 #define STAT_PATH(buf, pid) \
 	snprintf(buf, sizeof buf, "/proc/%d/stat", pid);
 
@@ -293,6 +295,50 @@ fin:
 	free(cmd);
 }
 
+void machine_read_namespaces(struct myproc *p)
+{
+	char dirpath[64];
+	DIR *d;
+	struct dirent *ent;
+
+	proc_clear_namespaces(p);
+
+	snprintf(dirpath, sizeof dirpath, "/proc/%d/ns", p->pid);
+
+	d = opendir(dirpath);
+	if(!d)
+		return;
+
+	while((ent = readdir(d))){
+		char linkpath[96], target[160];
+		char type[32];
+		unsigned long inode;
+		ssize_t len;
+
+		if(ent->d_name[0] == '.')
+			continue;
+
+		snprintf(linkpath, sizeof linkpath, "%s/%s", dirpath, ent->d_name);
+
+		len = readlink(linkpath, target, sizeof target - 1);
+		if(len < 0)
+			continue;
+		target[len] = '\0';
+
+		/* target is of the form "type:[inode]" */
+		if(sscanf(target, "%31[^:]:[%lu]", type, &inode) != 2)
+			continue;
+
+		p->namespaces = urealloc(p->namespaces,
+				(p->n_namespaces + 1) * sizeof *p->namespaces);
+		p->namespaces[p->n_namespaces].name  = ustrdup(type);
+		p->namespaces[p->n_namespaces].inode = (ino_t)inode;
+		p->n_namespaces++;
+	}
+
+	closedir(d);
+}
+
 int machine_update_proc(struct myproc *proc, struct sysinfo *info)
 {
 	char *buf;
@@ -340,6 +386,7 @@ int machine_update_proc(struct myproc *proc, struct sysinfo *info)
 		}
 
 		machine_read_argv(proc);
+		machine_read_namespaces(proc);
 
 		{
 			unsigned long proc_total_ticks = proc->utime + proc->stime;
@@ -387,7 +434,7 @@ static struct myproc *machine_proc_new(pid_t pid)
 	return this;
 }
 
-void machine_proc_get_more(struct myproc **procs)
+void machine_proc_get_more(struct processes *procs)
 {
 	/* TODO: kernel threads */
 	DIR *d = opendir("/proc");

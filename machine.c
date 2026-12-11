@@ -35,6 +35,13 @@ void machine_update_unam_gnam(struct myproc *, uid_t uid, uid_t gid);
 #  include "machine_ps.c"
 #endif
 
+#ifndef MACHINE_HAS_NAMESPACES
+void machine_read_namespaces(struct myproc *p)
+{
+	(void)p;
+}
+#endif
+
 // common to all
 
 void machine_update_unam_gnam(struct myproc *this, uid_t uid, uid_t gid)

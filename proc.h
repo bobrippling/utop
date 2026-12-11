@@ -3,38 +3,55 @@
 
 struct sysinfo;
 
-struct myproc **proc_init(void);
-struct myproc  *proc_get(struct myproc **, pid_t);
-void          proc_update(struct myproc **procs, struct sysinfo *info);
-void          proc_cleanup(struct myproc **);
-void          proc_addto(struct myproc **procs, struct myproc *p);
-void          proc_create_shell_cmd(struct myproc *this);
+#define HASH_TABLE_SIZE 128
 
-struct myproc  *proc_to_list(struct myproc **);
-struct myproc  *proc_to_tree(struct myproc **);
-struct myproc  *proc_find(  const char *, struct myproc **);
-struct myproc  *proc_find_n(const char *, struct myproc **, int);
+/* optional display/visibility filter */
+typedef int proc_visible_fn(struct myproc *);
+
+struct processes
+{
+	struct myproc *table[HASH_TABLE_SIZE];
+	proc_visible_fn *visible_filter;
+};
+
+struct processes *proc_init(void);
+struct myproc  *proc_get(struct processes *, pid_t);
+void          proc_update(struct processes *procs, struct sysinfo *info);
+void          proc_cleanup(struct processes *);
+void          proc_addto(struct processes *procs, struct myproc *p);
+void          proc_create_shell_cmd(struct myproc *this);
+void          proc_clear_namespaces(struct myproc *);
+
+struct myproc  *proc_to_list(struct processes *);
+struct myproc  *proc_to_tree(struct processes *);
+struct myproc  *proc_find(  const char *, struct processes *);
+struct myproc  *proc_find_n(const char *, struct processes *, int);
 const char     *proc_str(struct myproc *p);
 const char     *proc_state_str(struct myproc *p);
-int            proc_listcontains(struct myproc **procs, pid_t pid);
-int            proc_to_idx(struct myproc **procs, struct myproc *searchee, int *py);
-struct myproc  *proc_from_idx(struct myproc **procs, int *idx);
+int            proc_listcontains(struct processes *procs, pid_t pid);
+int            proc_to_idx(struct processes *procs, struct myproc *searchee, int *py);
+struct myproc  *proc_from_idx(struct processes *procs, int *idx);
 
-struct myproc  *proc_first(     struct myproc **procs);
-struct myproc  *proc_first_next(struct myproc **procs);
-void            proc_unmark(struct myproc **procs);
-void            proc_link_orphans(struct myproc **procs);
-void            proc_mark_kernel(struct myproc **procs);
+struct myproc  *proc_first(     struct processes *procs);
+struct myproc  *proc_first_next(struct processes *procs);
+void            proc_unmark(struct processes *procs);
+void            proc_link_orphans(struct processes *procs);
+void            proc_mark_kernel(struct processes *procs);
 
-void proc_dump(struct myproc **ps, FILE *f);
+void proc_dump(struct processes *ps, FILE *f);
 
 enum proc_state proc_state_parse(char c);
-
-#define HASH_TABLE_SIZE 128
 
 #define ITER_PROC_HEADS(ty, p, procs)  \
 	for(ty p = proc_first(procs);        \
 			p;                               \
 			p = proc_first_next(procs))
+
+#define ITER_PROCS(i, p, ps)                    \
+	for(i = 0; i < HASH_TABLE_SIZE; i++)          \
+		for(p = (ps)->table[i]; p; p = p->hash_next)
+
+void proc_set_visible_filter(struct processes *procs, proc_visible_fn *fn);
+int  proc_is_visible(struct processes *procs, struct myproc *p);
 
 #endif

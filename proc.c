@@ -13,10 +13,6 @@
 
 #define PROC_IS_KERNEL(p) ((p)->ppid == 0 || (p)->ppid == 2)
 
-#define ITER_PROCS(i, p, ps)                    \
-	for(i = 0; i < HASH_TABLE_SIZE; i++)          \
-		for(p = ps[i]; p; p = p->hash_next)
-
 /* Processes are saved into a hash table with size HASH_TABLE_SIZE and
  * key pid % HASH_TABLE_SIZE. If the key already exists, the new
  * element is appended to the last one throught hash_next:
@@ -77,7 +73,19 @@ static void proc_rm_child(struct myproc *parent, struct myproc *p)
 	}
 }
 
-static void proc_free(struct myproc *p, struct myproc **procs)
+void proc_clear_namespaces(struct myproc *p)
+{
+	size_t i;
+
+	for(i = 0; i < p->n_namespaces; i++)
+		free(p->namespaces[i].name);
+	free(p->namespaces);
+
+	p->namespaces = NULL;
+	p->n_namespaces = 0;
+}
+
+static void proc_free(struct myproc *p, struct processes *procs)
 {
 	struct myproc *i = proc_get(procs, p->ppid);
 
@@ -87,9 +95,9 @@ static void proc_free(struct myproc *p, struct myproc **procs)
 
 	/* remove hash-table references */
 
-	i = procs[p->pid % HASH_TABLE_SIZE];
+	i = procs->table[p->pid % HASH_TABLE_SIZE];
 	if(i == p){
-		procs[p->pid % HASH_TABLE_SIZE] = p->hash_next;
+		procs->table[p->pid % HASH_TABLE_SIZE] = p->hash_next;
 	}else{
 		while(i && i->hash_next != p)
 			i = i->hash_next;
@@ -108,15 +116,27 @@ static void proc_free(struct myproc *p, struct myproc **procs)
 	free(p->tty);
 	free(p->children);
 
+	proc_clear_namespaces(p);
+
 	free(p);
 }
 
-struct myproc *proc_get(struct myproc **procs, pid_t pid)
+void proc_set_visible_filter(struct processes *procs, proc_visible_fn *fn)
+{
+	procs->visible_filter = fn;
+}
+
+int proc_is_visible(struct processes *procs, struct myproc *p)
+{
+	return !procs->visible_filter || procs->visible_filter(p);
+}
+
+struct myproc *proc_get(struct processes *procs, pid_t pid)
 {
 	struct myproc *p;
 
 	if(pid >= 0)
-		for(p = procs[pid % HASH_TABLE_SIZE]; p; p = p->hash_next)
+		for(p = procs->table[pid % HASH_TABLE_SIZE]; p; p = p->hash_next)
 			if(p->pid == pid)
 				return p;
 
@@ -124,16 +144,16 @@ struct myproc *proc_get(struct myproc **procs, pid_t pid)
 }
 
 // Add a struct myproc pointer to the hash table
-void proc_addto(struct myproc **procs, struct myproc *p)
+void proc_addto(struct processes *procs, struct myproc *p)
 {
-	struct myproc *last = procs[p->pid % HASH_TABLE_SIZE];
+	struct myproc *last = procs->table[p->pid % HASH_TABLE_SIZE];
 
 	if(last){
 		while(last->hash_next)
 			last = last->hash_next;
 		last->hash_next = p;
 	}else{
-		procs[p->pid % HASH_TABLE_SIZE] = p;
+		procs->table[p->pid % HASH_TABLE_SIZE] = p;
 	}
 	p->hash_next = NULL;
 
@@ -142,10 +162,10 @@ void proc_addto(struct myproc **procs, struct myproc *p)
 		proc_add_child(parent, p);
 }
 
-// initialize hash table
-struct myproc **proc_init(void)
+// initialize the process table
+struct processes *proc_init(void)
 {
-	return umalloc(HASH_TABLE_SIZE * sizeof *proc_init());
+	return umalloc(sizeof(struct processes));
 }
 
 const char *proc_state_str(struct myproc *p)
@@ -179,7 +199,7 @@ void proc_create_shell_cmd(struct myproc *this)
 		cmd += sprintf(cmd, "%s ", this->argv[i]);
 }
 
-static void reparent(struct myproc *p, struct myproc **procs, pid_t oldppid)
+static void reparent(struct myproc *p, struct processes *procs, pid_t oldppid)
 {
 	struct myproc *old_parent = proc_get(procs, oldppid);
 	if(old_parent)
@@ -196,7 +216,7 @@ static void reparent(struct myproc *p, struct myproc **procs, pid_t oldppid)
 
 static void proc_update_single(
 		struct myproc *proc,
-		struct myproc **procs,
+		struct processes *procs,
 		struct sysinfo *info)
 {
 	if(machine_proc_exists(proc)){
@@ -251,7 +271,7 @@ const char *proc_str(struct myproc *p)
 	return buf;
 }
 
-void proc_update(struct myproc **procs, struct sysinfo *info)
+void proc_update(struct processes *procs, struct sysinfo *info)
 {
 	int i;
 
@@ -262,9 +282,9 @@ void proc_update(struct myproc **procs, struct sysinfo *info)
 		struct myproc **change_me;
 		struct myproc *p;
 
-		change_me = &procs[i];
+		change_me = &procs->table[i];
 
-		for(p = procs[i]; p; ){
+		for(p = procs->table[i]; p; ){
 			if(p){
 				if(!machine_proc_exists(p)){
 					/* dead */
@@ -285,7 +305,7 @@ void proc_update(struct myproc **procs, struct sysinfo *info)
 	machine_proc_get_more(procs);
 }
 
-void proc_dump(struct myproc **ps, FILE *f)
+void proc_dump(struct processes *ps, FILE *f)
 {
 	struct myproc *p;
 	int i;
@@ -294,7 +314,7 @@ void proc_dump(struct myproc **ps, FILE *f)
 		fprintf(f, "%s\n", proc_str(p));
 }
 
-struct myproc *proc_find(const char *str, struct myproc **ps)
+struct myproc *proc_find(const char *str, struct processes *ps)
 {
 	return proc_find_n(str, ps, 0);
 }
@@ -322,7 +342,7 @@ static struct myproc *proc_find_n_child(const char *str, struct myproc *proc, in
 	return NULL;
 }
 
-struct myproc *proc_find_n(const char *str, struct myproc **ps, int n)
+struct myproc *proc_find_n(const char *str, struct processes *ps, int n)
 {
 #ifdef HASH_TABLE_ORDER
 	struct myproc *p;
@@ -342,13 +362,14 @@ struct myproc *proc_find_n(const char *str, struct myproc **ps, int n)
 }
 
 static int proc_to_idx_nested(
+		struct processes *procs,
 		struct myproc *head, struct myproc *const searchee,
 		int *py, int in_fold)
 {
 	if(head == searchee)
 		return 1;
 
-	if(!in_fold)
+	if(!in_fold && proc_is_visible(procs, head))
 		++*py;
 
 	for(struct myproc **iter = head->children;
@@ -358,44 +379,49 @@ static int proc_to_idx_nested(
 		if(searchee == *iter)
 			return 1;
 
-		if(proc_to_idx_nested(*iter, searchee, py, in_fold || head->folded))
+		if(proc_to_idx_nested(procs, *iter, searchee, py, in_fold || head->folded))
 			return 1;
 	}
 
 	return 0;
 }
 
-int proc_to_idx(struct myproc **procs, struct myproc *searchee, int *py)
+int proc_to_idx(struct processes *procs, struct myproc *searchee, int *py)
 {
 	ITER_PROC_HEADS(struct myproc *, head, procs)
-		if(proc_to_idx_nested(head, searchee, py, head->folded))
+		if(proc_to_idx_nested(procs, head, searchee, py, head->folded))
 			return 1;
 
 	return 0;
 }
 
-static struct myproc *proc_from_idx_nested(struct myproc *head, int *idx)
+static struct myproc *proc_from_idx_nested(struct processes *procs, struct myproc *head, int *idx)
 {
-	if(*idx == 0)
-		return head;
+	if(proc_is_visible(procs, head)){
+		if(*idx == 0)
+			return head;
+		--*idx;
+	}
 
 	for(struct myproc **iter = head->children;
 			iter && *iter;
 			iter++)
 	{
-		if(--*idx <= 0){
-			return *iter;
-		}else if(!(*iter)->folded){
-			struct myproc *sub = proc_from_idx_nested(*iter, idx);
+		if(!(*iter)->folded){
+			struct myproc *sub = proc_from_idx_nested(procs, *iter, idx);
 			if(sub)
 				return sub;
+		}else if(proc_is_visible(procs, *iter)){
+			if(*idx == 0)
+				return *iter;
+			--*idx;
 		}
 	}
 
 	return NULL;
 }
 
-struct myproc *proc_from_idx(struct myproc **procs, int *idx)
+struct myproc *proc_from_idx(struct processes *procs, int *idx)
 {
 	// TODO: kernel threads
 
@@ -403,7 +429,7 @@ struct myproc *proc_from_idx(struct myproc **procs, int *idx)
 		return NULL;
 
 	ITER_PROC_HEADS(struct myproc *, head, procs){
-		struct myproc *test = proc_from_idx_nested(head, idx);
+		struct myproc *test = proc_from_idx_nested(procs, head, idx);
 
 		if(test)
 			return test;
@@ -414,7 +440,7 @@ struct myproc *proc_from_idx(struct myproc **procs, int *idx)
 #undef RET
 }
 
-struct myproc *proc_first(struct myproc **procs)
+struct myproc *proc_first(struct processes *procs)
 {
 	struct myproc *p = proc_get(procs, 1); /* init */
 	int i;
@@ -438,7 +464,7 @@ struct myproc *proc_first(struct myproc **procs)
 	return NULL;
 }
 
-struct myproc *proc_first_next(struct myproc **procs)
+struct myproc *proc_first_next(struct processes *procs)
 {
 	struct myproc *p;
 	int i;
@@ -454,7 +480,7 @@ struct myproc *proc_first_next(struct myproc **procs)
 	return NULL;
 }
 
-void proc_link_orphans(struct myproc **procs)
+void proc_link_orphans(struct processes *procs)
 {
 	int i;
 	struct myproc *p;
@@ -476,7 +502,7 @@ void proc_link_orphans(struct myproc **procs)
 	}
 }
 
-void proc_unmark(struct myproc **procs)
+void proc_unmark(struct processes *procs)
 {
 	struct myproc *p;
 	int i;
@@ -486,7 +512,7 @@ void proc_unmark(struct myproc **procs)
 		p->mark = p->ppid == -1;
 }
 
-void proc_mark_kernel(struct myproc **procs)
+void proc_mark_kernel(struct processes *procs)
 {
 	struct myproc *p;
 	int i;

@@ -2,6 +2,7 @@
 #define STRUCTS_H
 
 #include <sys/time.h>
+#include "namespace.h"
 
 struct myproc
 {
@@ -36,6 +37,9 @@ struct myproc
 
 	unsigned char folded;
 
+	struct ns_info *namespaces; /* allocated */
+	size_t n_namespaces;
+
 #ifdef FLOAT_SUPPORT
 	float cpu_pct;
 #else
@@ -49,7 +53,7 @@ struct myproc
 	/* important */
 	struct myproc *hash_next;
 	struct myproc **children;
-	int mark;
+	int mark; /* whether the current proc is shown, in an instance of a gui loop */
 
 	union
 	{

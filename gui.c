@@ -27,6 +27,7 @@
 #include "main.h"
 #include "machine.h"
 #include "util.h"
+#include "namespace.h"
 
 #define TOP_OFFSET 3
 #define DRAW_SPACE (LINES - TOP_OFFSET - 1)
@@ -48,6 +49,8 @@ static char search_str[32] = { 0 };
 static struct myproc *search_proc = NULL;
 
 static int frozen = 0;
+
+static char ns_filter_desc[64] = { 0 };
 
 static pid_t lock_proc_pid = -1;
 static struct
@@ -128,14 +131,14 @@ void gui_term(void)
 	endwin();
 }
 
-static void unfold(struct myproc *p, struct myproc **procs)
+static void unfold(struct myproc *p, struct processes *procs)
 {
 	/* don't unfold `p` itself, just its parents */
 	while(p && (p = proc_get(procs, p->ppid)))
 		p->folded = 0;
 }
 
-static int search_proc_to_idx(int *y, struct myproc **procs)
+static int search_proc_to_idx(int *y, struct processes *procs)
 {
 	*y = 0;
 	if(search_proc)
@@ -143,7 +146,7 @@ static int search_proc_to_idx(int *y, struct myproc **procs)
 	return proc_to_idx(procs, search_proc, y);
 }
 
-static struct myproc *curproc(struct myproc **procs)
+static struct myproc *curproc(struct processes *procs)
 {
 	int i = pos_y;
 	return proc_from_idx(procs, &i);
@@ -154,7 +157,7 @@ static void unfocus(void)
 	current.pid = 0;
 }
 
-static void position(int newy, struct myproc **procs)
+static void position(int newy, struct processes *procs)
 {
 	pos_y = newy;
 
@@ -181,7 +184,7 @@ static void sideways(int newx)
 	pos_x = MAX(newx, 0);
 }
 
-static void goto_proc(struct myproc **procs, struct myproc *p)
+static void goto_proc(struct processes *procs, struct myproc *p)
 {
 	if(!p)
 		return;
@@ -192,12 +195,12 @@ static void goto_proc(struct myproc **procs, struct myproc *p)
 		position(y, procs);
 }
 
-static void goto_me(struct myproc **procs)
+static void goto_me(struct processes *procs)
 {
 	goto_proc(procs, proc_get(procs, getpid()));
 }
 
-static void goto_lock(struct myproc **procs)
+static void goto_lock(struct processes *procs)
 {
 	if(lock_proc_pid == -1){
 		attron( COLOR_PAIR(1 + COLOR_RED));
@@ -214,7 +217,7 @@ static void showproc(struct myproc *proc, int *py, int indent, int in_fold)
 
 	proc->mark = 1;
 
-	if(in_fold)
+	if(in_fold || !ns_filter_matches(proc))
 		goto out;
 	if(y >= LINES)
 		return;
@@ -309,7 +312,7 @@ out:
 	*py = y;
 }
 
-static void showprocs(struct myproc **procs, struct sysinfo *info)
+static void showprocs(struct processes *procs, struct sysinfo *info)
 {
 	int y = TOP_OFFSET - pos_top;
 
@@ -361,7 +364,8 @@ static void showprocs(struct myproc **procs, struct sysinfo *info)
 #endif
 
 		STATUS(1, 0, "Mem: %s", machine_format_memory(info));
-		STATUS(2, 0, "CPU: %s%s", machine_format_cpu_pct(info), frozen ? " [FROZEN]" : "");
+		STATUS(2, 0, "CPU: %s%s%s", machine_format_cpu_pct(info),
+				frozen ? " [FROZEN]" : "", ns_filter_active() ? ns_filter_desc : "");
 
 		y = TOP_OFFSET + pos_y - pos_top;
 
@@ -431,7 +435,7 @@ static int confirm_long(const char *fmt, ...)
 	return !strcmp(buf, "yes");
 }
 
-void delete(struct myproc *p, struct myproc **ps)
+void delete(struct myproc *p, struct processes *ps)
 {
 	char sig[8];
 	int i, wait = 0;
@@ -480,7 +484,7 @@ void delete(struct myproc *p, struct myproc **ps)
 	getch_delay(1);
 }
 
-void renice(struct myproc *p, struct myproc **ps)
+void renice(struct myproc *p, struct processes *ps)
 {
 	char increment[4]; // -20 to 20
 	int i, wait = 0;
@@ -541,19 +545,19 @@ static void external2(const char *cmd, struct myproc *p)
 	free(buf);
 }
 
-void strace(struct myproc *p, struct myproc **ps)
+void strace(struct myproc *p, struct processes *ps)
 {
 	(void)ps;
 	external2(TRACE_TOOL, p);
 }
 
-void lsof(struct myproc *p, struct myproc **ps)
+void lsof(struct myproc *p, struct processes *ps)
 {
 	(void)ps;
 	external2("lsof", p);
 }
 
-void shell(struct myproc *p, struct myproc **ps)
+void shell(struct myproc *p, struct processes *ps)
 {
 	char buf[16];
 	char *sh = getenv("SHELL");
@@ -570,7 +574,7 @@ void shell(struct myproc *p, struct myproc **ps)
 	external(sh);
 }
 
-void gdb(struct myproc *p, struct myproc **ps)
+void gdb(struct myproc *p, struct processes *ps)
 {
 	// Attach to a running process: gdb <name> <pid>
 	char *cmd;
@@ -596,7 +600,7 @@ void gdb(struct myproc *p, struct myproc **ps)
 	free(cmd);
 }
 
-static int try_external(int ch, struct myproc **procs)
+static int try_external(int ch, struct processes *procs)
 {
 	struct myproc *const cp = curproc(procs);
 	int r = 0;
@@ -609,7 +613,7 @@ static int try_external(int ch, struct myproc **procs)
 	return r;
 }
 
-static void show_info(struct myproc *p, struct myproc **procs)
+static void show_info(struct myproc *p, struct processes *procs)
 {
 	int i;
 
@@ -637,6 +641,16 @@ static void show_info(struct myproc *p, struct myproc **procs)
 		for(i = 0; p->argv[i]; i++)
 			printw("argv[%d] = \"%s\"\n", i, p->argv[i]);
 
+	if(p->n_namespaces){
+		printw("namespaces:\n");
+		for(i = 0; i < (int)p->n_namespaces; i++)
+			printw("  %-8s %lu\n",
+					p->namespaces[i].name,
+					(unsigned long)p->namespaces[i].inode);
+	}else{
+		printw("namespaces: (none)\n");
+	}
+
 	for(;;){
 		int ch;
 
@@ -655,8 +669,8 @@ static void show_info(struct myproc *p, struct myproc **procs)
 }
 
 static void on_curproc(const char *fstr,
-		void (*f)(struct myproc *, struct myproc **),
-		int ask, struct myproc **procs)
+		void (*f)(struct myproc *, struct processes *),
+		int ask, struct processes *procs)
 {
 	struct myproc *p;
 
@@ -696,7 +710,7 @@ unlock:
 	}
 }
 
-static void gui_search(int ch, struct myproc **procs)
+static void gui_search(int ch, struct processes *procs)
 {
 	int do_lock = 0;
 
@@ -801,7 +815,7 @@ backspace:
 		lock_to(search_proc);
 }
 
-static void refocus(struct myproc **procs)
+static void refocus(struct processes *procs)
 {
 	if(current.pid == 0)
 		return;
@@ -820,7 +834,137 @@ static void refocus(struct myproc **procs)
 	}
 }
 
-void gui_run(struct myproc **procs)
+static void show_namespace_list(struct processes *procs)
+{
+	struct myproc *ref = curproc(procs);
+	struct ns_entry *list;
+	size_t n = 0, n_mine = 0, i;
+	int has_sep;
+	int sel = 0, top = 0;
+
+	list = ns_collect_entries(procs, ref, &n);
+
+	if(!n){
+		WAIT_STATUS("no namespace info available (unsupported platform?)");
+		free(list);
+		return;
+	}
+
+	for(i = 0; i < n; i++){
+		struct ns_entry *ent = &list[i];
+		n_mine += ent->mine;
+	}
+
+	has_sep = n_mine > 0 && n_mine < n;
+
+	for(;;){
+		int ch;
+		int rows = LINES - 2;
+		int total_rows = (int)n + (has_sep ? 1 : 0);
+		int sel_row;
+		int row;
+
+		if(sel < 0)
+			sel = 0;
+		if(sel >= (int)n)
+			sel = (int)n - 1;
+
+		sel_row = sel + (has_sep && sel >= (int)n_mine ? 1 : 0);
+
+		if(sel_row < top)
+			top = sel_row;
+		if(sel_row >= top + rows)
+			top = sel_row - rows + 1;
+		if(top < 0)
+			top = 0;
+
+		erase();
+		if(ref)
+			mvprintw(0, 0, "namespaces (starting with pid %d)", ref->pid);
+		else
+			mvprintw(0, 0, "no process selected; all namespaces");
+
+		for(row = 0; row < rows && top + row < total_rows; row++){
+			int drow = top + row;
+			int idx;
+			int is_sel;
+			struct ns_entry *it;
+
+			if(has_sep && drow == (int)n_mine){
+				mvhline(2 + row, 0, '-', COLS);
+				continue;
+			}
+
+			idx = has_sep && drow > (int)n_mine ? drow - 1 : drow;
+			it = &list[idx];
+			is_sel = idx == sel;
+
+			if(is_sel)
+				attron(A_REVERSE);
+			mvprintw(2 + row, 0, "[%c] %-12s %-12lu procs=%d",
+					it->selected ? 'x' : ' ',
+					it->name, (unsigned long)it->inode, it->nprocs);
+			if(is_sel)
+				attroff(A_REVERSE);
+		}
+
+		move(LINES - 1, 0);
+		ch = waitgetch();
+
+		if(ch == 'q' || ch == CTRL_AND('['))
+			break;
+
+		if(ch == '\r' || ch == '\n' || ch == KEY_ENTER){
+			size_t n_ns;
+			struct ns_info *filter;
+
+			for(i = n_ns = 0; i < n; i++)
+				if(list[i].selected)
+					n_ns++;
+
+			filter = n_ns ? umalloc(n_ns * sizeof *filter) : NULL;
+			for(i = n_ns = 0; i < n; i++)
+				if(list[i].selected){
+					filter[n_ns].name  = list[i].name;
+					filter[n_ns].inode = list[i].inode;
+					n_ns++;
+				}
+
+			ns_filter_set(filter, n_ns);
+
+			if(filter){
+				if(n_ns == 1){
+					snprintf(
+						ns_filter_desc,
+						sizeof ns_filter_desc,
+						" [ns: %s:[%lu]]",
+						filter[0].name,
+						(unsigned long)filter[0].inode);
+				}else{
+					snprintf(ns_filter_desc, sizeof ns_filter_desc, " [ns: %zu selected]", n_ns);
+				}
+			}else{
+				ns_filter_desc[0] = '\0';
+			}
+
+			free(filter);
+			break;
+		}
+
+		if(ch == UP_CHAR){
+			if(sel > 0) sel--;
+		}else if(ch == DOWN_CHAR){
+			if(sel < (int)n - 1) sel++;
+		}else if(ch == ' '){
+			list[sel].selected ^= 1;
+		}
+	}
+
+	free(list);
+	clear();
+}
+
+void gui_run(struct processes *procs)
 {
 	struct sysinfo info;
 	unsigned long last_update = 0;
@@ -829,6 +973,9 @@ void gui_run(struct myproc **procs)
 
 	memset(&info, 0, sizeof info);
 	machine_init(&info);
+
+	proc_set_visible_filter(procs, ns_filter_matches);
+
 	proc_update(procs, &info);
 
 	do{
@@ -1009,6 +1156,11 @@ void gui_run(struct myproc **procs)
 						p->folded ^= 1;
 					break;
 				}
+
+				case NS_LIST_CHAR:
+					show_namespace_list(procs);
+					last_update = 0; /* force refresh */
+					break;
 
 				default:
 					try_external(ch, procs);

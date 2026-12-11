@@ -47,6 +47,7 @@
 #define BASENAME_TOGGLE_CHAR 'b'
 #define READ_FROM_PS_FILE_CHAR 'P'
 #define FOLD_CHAR '-'
+#define NS_LIST_CHAR 'N'
 
 // Colors
 
@@ -70,7 +71,7 @@
 #define BASENAME_COL   (1 + COLOR_CYAN)
 #define BASENAME_ATTR  A_BOLD
 
-typedef void proc_handler(struct myproc *, struct myproc **);
+typedef void proc_handler(struct myproc *, struct processes *);
 
 proc_handler delete, renice, lsof, strace, gdb, shell;
 

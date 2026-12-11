@@ -49,7 +49,7 @@ d - kill selected process
 .PP
 I - lsof selected process
 .PP
-i - info on selected process
+i - info on selected process (including its namespaces, on Linux)
 .PP
 s - trace selected process
 .PP
@@ -65,6 +65,14 @@ o - goto locked process
 O - goto $$
 .PP
 ^L - redraw screen
+.PP
+N - show every namespace known on the system: first the selected
+process's own namespaces, then a separator, then every other one, each
+with a count of processes in it. j/k move, space (de)selects a row,
+enter confirms the current selection as the namespaces to filter the
+process list by (a process must belong to \fIall\fR of them to be
+shown); confirming with nothing selected clears the filter. q cancels.
+Linux only.
 .PP
 Note: the "selected process" is overridden by the locked process
 
